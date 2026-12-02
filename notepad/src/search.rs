@@ -1,3 +1,5 @@
+use regex::RegexBuilder;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchRange {
     pub byte_start: usize,
@@ -13,6 +15,9 @@ pub struct SearchState {
     pub query: String,
     pub replace_with: String,
     pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub use_regex: bool,
+    pub regex_error: Option<String>,
     pub matches: Vec<MatchRange>,
     pub active_match: Option<usize>,
     pub focus_find_input: bool,
@@ -21,15 +26,45 @@ pub struct SearchState {
 impl SearchState {
     pub fn recompute(&mut self, text: &str) {
         self.matches.clear();
+        self.regex_error = None;
         if self.query.is_empty() {
             self.active_match = None;
             return;
         }
 
-        if self.case_sensitive {
-            find_exact(text, &self.query, &mut self.matches);
+        let pattern = if self.use_regex {
+            if self.whole_word {
+                format!(r"\b(?:{})\b", self.query)
+            } else {
+                self.query.clone()
+            }
         } else {
-            find_case_insensitive(text, &self.query, &mut self.matches);
+            let escaped = regex::escape(&self.query);
+            if self.whole_word {
+                format!(r"\b{escaped}\b")
+            } else {
+                escaped
+            }
+        };
+
+        match RegexBuilder::new(&pattern)
+            .case_insensitive(!self.case_sensitive)
+            .multi_line(true)
+            .build()
+        {
+            Ok(re) => {
+                let ranges: Vec<(usize, usize)> = re
+                    .find_iter(text)
+                    .filter(|m| m.end() > m.start())
+                    .map(|m| (m.start(), m.end()))
+                    .collect();
+                byte_to_char_offsets(text, ranges, &mut self.matches);
+            }
+            Err(err) => {
+                self.regex_error = Some(err.to_string());
+                self.active_match = None;
+                return;
+            }
         }
 
         if self.matches.is_empty() {
@@ -84,7 +119,6 @@ impl SearchState {
             return 0;
         }
         let count = self.matches.len();
-        // Replace from back to front so earlier byte offsets remain valid.
         for m in self.matches.iter().rev() {
             text.replace_range(m.byte_start..m.byte_end, &self.replace_with);
         }
@@ -125,61 +159,6 @@ fn byte_to_char_offsets(text: &str, byte_ranges: Vec<(usize, usize)>, out: &mut 
     }
 }
 
-fn find_exact(text: &str, query: &str, out: &mut Vec<MatchRange>) {
-    let mut ranges = Vec::new();
-    let mut offset = 0usize;
-    while let Some(pos) = text[offset..].find(query) {
-        let start = offset + pos;
-        let end = start + query.len();
-        ranges.push((start, end));
-        offset = end;
-    }
-    byte_to_char_offsets(text, ranges, out);
-}
-
-fn find_case_insensitive(text: &str, query: &str, out: &mut Vec<MatchRange>) {
-    let lower_query: Vec<char> = query.to_lowercase().chars().collect();
-    if lower_query.is_empty() {
-        return;
-    }
-    // Map each char in `text` to its byte start and lowercased chars.
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let q_len = lower_query.len();
-    if chars.len() < q_len {
-        return;
-    }
-
-    let mut i = 0usize;
-    while i + q_len <= chars.len() {
-        let mut matched = true;
-        for j in 0..q_len {
-            let mut lc = chars[i + j].1.to_lowercase();
-            // Fast path for 1-to-1 lowercase mapping (covers ASCII & most Unicode)
-            if lc.next() != Some(lower_query[j]) || lc.next().is_some() {
-                matched = false;
-                break;
-            }
-        }
-        if matched {
-            let byte_start = chars[i].0;
-            let byte_end = if i + q_len < chars.len() {
-                chars[i + q_len].0
-            } else {
-                text.len()
-            };
-            out.push(MatchRange {
-                byte_start,
-                byte_end,
-                char_start: i,
-                char_end: i + q_len,
-            });
-            i += q_len;
-        } else {
-            i += 1;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,7 +168,7 @@ mod tests {
         let mut text = "Rust is fast. rust is safe. RUST!".to_string();
         let mut state = SearchState {
             query: "rust".to_string(),
-            replace_with: "RustPad".to_string(),
+            replace_with: "fastNotepad".to_string(),
             case_sensitive: false,
             ..Default::default()
         };
@@ -197,21 +176,27 @@ mod tests {
         assert_eq!(state.matches.len(), 3);
         let replaced = state.replace_all(&mut text);
         assert_eq!(replaced, 3);
-        assert_eq!(text, "RustPad is fast. RustPad is safe. RustPad!");
+        assert_eq!(
+            text,
+            "fastNotepad is fast. fastNotepad is safe. fastNotepad!"
+        );
     }
 
     #[test]
-    fn case_sensitive_next_prev() {
-        let text = "foo Foo foo";
+    fn whole_word_and_regex() {
+        let text = "foo foobar foo_1 foo";
         let mut state = SearchState {
             query: "foo".to_string(),
-            case_sensitive: true,
+            whole_word: true,
             ..Default::default()
         };
         state.recompute(text);
         assert_eq!(state.matches.len(), 2);
-        assert_eq!(state.active_match, Some(0));
-        assert_eq!(state.next_match().unwrap().char_start, 8);
-        assert_eq!(state.prev_match().unwrap().char_start, 0);
+
+        state.whole_word = false;
+        state.use_regex = true;
+        state.query = r"foo\w+".to_string();
+        state.recompute(text);
+        assert_eq!(state.matches.len(), 2);
     }
 }

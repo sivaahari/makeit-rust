@@ -1,8 +1,11 @@
+use crate::config::AppConfig;
+use crate::syntax::Language;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineEnding {
     Crlf,
     Lf,
@@ -17,7 +20,7 @@ impl LineEnding {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Encoding {
     Utf8,
     Utf8Bom,
@@ -43,9 +46,9 @@ pub struct Document {
     pub dirty: bool,
     pub line_ending: LineEnding,
     pub encoding: Encoding,
-    /// Byte offset of cursor or char index updated by the editor
+    pub language: Language,
     pub cursor_char_idx: usize,
-    /// Optional pending selection range (start_char, end_char) to apply in TextEdit
+    pub selection_range: (usize, usize),
     pub pending_selection: Option<(usize, usize)>,
 }
 
@@ -58,7 +61,9 @@ impl Document {
             dirty: false,
             line_ending: LineEnding::Crlf,
             encoding: Encoding::Utf8,
+            language: Language::PlainText,
             cursor_char_idx: 0,
+            selection_range: (0, 0),
             pending_selection: None,
         }
     }
@@ -67,7 +72,6 @@ impl Document {
         let bytes = fs::read(path)?;
         let (decoded, encoding) = decode_bytes(&bytes);
         let line_ending = detect_line_ending(&decoded);
-        // Normalize to LF internally for egui::TextEdit; convert back on save.
         let normalized = normalize_to_lf(&decoded);
 
         Ok(Self {
@@ -77,7 +81,9 @@ impl Document {
             dirty: false,
             line_ending,
             encoding,
+            language: Language::from_path(Some(path)),
             cursor_char_idx: 0,
+            selection_range: (0, 0),
             pending_selection: None,
         })
     }
@@ -100,6 +106,9 @@ impl Document {
         let bytes = encode_text(&output_text, self.encoding);
         fs::write(path, bytes)?;
         self.path = Some(path.to_path_buf());
+        if self.language == Language::PlainText {
+            self.language = Language::from_path(Some(path));
+        }
         self.dirty = false;
         Ok(())
     }
@@ -112,13 +121,12 @@ impl Document {
             .and_then(|n| n.to_str())
             .unwrap_or("Untitled");
         if self.dirty {
-            format!("*{name}")
+            format!("● {name}")
         } else {
             name.to_string()
         }
     }
 
-    /// Returns 1-based (line, column) for the current `cursor_char_idx`.
     pub fn cursor_line_col(&self) -> (usize, usize) {
         let mut line = 1usize;
         let mut col = 1usize;
@@ -152,7 +160,6 @@ impl Document {
         self.text.chars().count()
     }
 
-    /// Returns the char index at the start of a 1-based line number.
     pub fn char_idx_for_line(&self, target_line: usize) -> usize {
         if target_line <= 1 {
             return 0;
@@ -167,6 +174,61 @@ impl Document {
             }
         }
         self.text.chars().count()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct SessionTab {
+    pub path: Option<PathBuf>,
+    pub text: Option<String>,
+    pub dirty: bool,
+    pub line_ending: LineEnding,
+    pub encoding: Encoding,
+    pub cursor_char_idx: usize,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct SessionData {
+    pub tabs: Vec<SessionTab>,
+    pub active_tab: usize,
+}
+
+impl SessionData {
+    pub fn save_from_docs(docs: &[Document], active_tab: usize) {
+        let Some(path) = AppConfig::session_path() else {
+            return;
+        };
+        let tabs = docs
+            .iter()
+            .filter(|d| d.path.is_some() || !d.text.is_empty())
+            .map(|d| SessionTab {
+                path: d.path.clone(),
+                // Store text for unsaved buffers or dirty files (hot exit)
+                text: if d.dirty || d.path.is_none() {
+                    Some(d.text.clone())
+                } else {
+                    None
+                },
+                dirty: d.dirty,
+                line_ending: d.line_ending,
+                encoding: d.encoding,
+                cursor_char_idx: d.cursor_char_idx,
+            })
+            .collect();
+
+        let data = Self { tabs, active_tab };
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string(&data) {
+            let _ = fs::write(path, json);
+        }
+    }
+
+    pub fn load() -> Option<Self> {
+        let path = AppConfig::session_path()?;
+        let contents = fs::read_to_string(path).ok()?;
+        serde_json::from_str(&contents).ok()
     }
 }
 
@@ -252,7 +314,7 @@ mod tests {
 
     #[test]
     fn roundtrip_encodings() {
-        let sample = "Hello, Rust!\nLine 2 — Ω";
+        let sample = "Hello, fastNotepad!\nLine 2 — Ω";
         for enc in [
             Encoding::Utf8,
             Encoding::Utf8Bom,

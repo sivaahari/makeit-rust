@@ -4,6 +4,8 @@ mod app;
 mod config;
 mod document;
 mod search;
+mod syntax;
+mod transforms;
 
 use app::NotepadApp;
 use eframe::egui;
@@ -14,14 +16,14 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1000.0, 700.0])
+            .with_inner_size([1040.0, 720.0])
             .with_min_inner_size([480.0, 320.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Rust Notepad",
+        "fastNotepad",
         options,
         Box::new(move |cc| Ok(Box::new(NotepadApp::new(cc, initial_files)))),
     )

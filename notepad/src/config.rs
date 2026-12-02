@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-const MAX_RECENT_FILES: usize = 10;
+const MAX_RECENT_FILES: usize = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -13,6 +13,10 @@ pub struct AppConfig {
     pub word_wrap: bool,
     pub show_line_numbers: bool,
     pub monospace: bool,
+    pub syntax_highlighting: bool,
+    pub show_status_bar: bool,
+    pub auto_save: bool,
+    pub tab_size: usize,
     pub recent_files: Vec<PathBuf>,
 }
 
@@ -24,15 +28,26 @@ impl Default for AppConfig {
             word_wrap: false,
             show_line_numbers: true,
             monospace: true,
+            syntax_highlighting: true,
+            show_status_bar: true,
+            auto_save: false,
+            tab_size: 4,
             recent_files: Vec::new(),
         }
     }
 }
 
 impl AppConfig {
+    pub fn project_dirs() -> Option<ProjectDirs> {
+        ProjectDirs::from("com", "sivaahari", "fastNotepad")
+    }
+
     fn config_path() -> Option<PathBuf> {
-        ProjectDirs::from("com", "sivaahari", "rust-notepad")
-            .map(|dirs| dirs.config_dir().join("config.json"))
+        Self::project_dirs().map(|dirs| dirs.config_dir().join("config.json"))
+    }
+
+    pub fn session_path() -> Option<PathBuf> {
+        Self::project_dirs().map(|dirs| dirs.data_local_dir().join("session.json"))
     }
 
     pub fn load() -> Self {
