@@ -1,0 +1,15 @@
+[package]
+name = "fast-image"
+version = "0.1.0"
+edition = "2024"
+description = "fastImage — Minimal, blazing-fast native Windows image viewer written in Rust"
+
+[[bin]]
+name = "fastImage"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.31"
+image = "0.25"
+rfd = "0.15"
+arboard = "3"

@@ -5,27 +5,15 @@ Native Windows utilities rewritten in Rust for speed, low memory footprint, and 
 ## Apps
 
 ### 1. fastNotepad (`notepad/`)
-A minimalistic, blazing-fast native Windows text editor built in Rust with `eframe`/`egui`.
-
-```powershell
-cargo build --release -p fast-notepad
-.\target\release\fastNotepad.exe
-```
+Minimalistic, dark-mode native Windows text editor built in Rust with `eframe`/`egui`.
 
 ### 2. fastSearch (`search/`)
-A hacker-style, instant Windows Search & Launcher with `Alt+Space` global hotkey, parallel app/file indexing, fuzzy matching, live file inspector, inline hex/bin/dec calculator, and PowerShell command runner.
+Instant Windows Search & Launcher with `Ctrl+Space` / ``Alt+` `` / `Ctrl+Alt+Space` global hotkeys, parallel app/file indexing, fuzzy matching, live file preview, inline DEC/HEX/BIN calculator (`=`), and PowerShell runner (`>`).
 
-**Shortcuts & Modes:**
-- `Alt + Space` — Toggle `fastSearch` from anywhere
-- `= <expr>` or math expression (e.g. `2^16 + 0xff`) — Live calculator with DEC / HEX / BIN output (`Enter` copies result)
-- `> <command>` — Run PowerShell command directly
-- `g <query>` / `gh <query>` — Quick Google / GitHub search
-- `Enter` — Launch app / open file / run action
-- `Ctrl + Enter` — Reveal file in Windows Explorer
-- `Ctrl + C` — Copy path to clipboard
-- `Esc` — Clear query or hide window
+### 3. fastImage (`image/`)
+Minimal, fast native Windows image viewer with smooth pan/zoom, folder navigation (`Left`/`Right`), rotate (`R`), flip (`H`/`V`), format-converting Save As, clipboard copy (`Ctrl+C`), info overlay (`I`), and fullscreen (`F11`).
 
+## Build
 ```powershell
-cargo build --release -p fast-search
-.\target\release\fastSearch.exe
+cargo build --release --workspace
 ```
