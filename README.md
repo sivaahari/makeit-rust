@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>rust-convert</h1>
+<h1>makeit-rust</h1>
 
 <p>
   <strong>Windows default apps, rebuilt in Rust because life is too short to wait for WinUI to cold-start.</strong>
@@ -15,7 +15,7 @@
 
 <br/>
 
-<img src="assets/demos/hero.gif" alt="rust-convert showcase" width="820"/>
+<img src="assets/demos/hero.gif" alt="makeit-rust showcase" width="820"/>
 
 </div>
 
@@ -118,8 +118,8 @@ This repo is an ongoing experiment in replacing the everyday Windows utilities y
 Requires the Rust toolchain (`cargo`) on Windows.
 
 ```powershell
-git clone https://github.com/sivaahari/rust-convert.git
-cd rust-convert
+git clone https://github.com/sivaahari/makeit-rust.git
+cd makeit-rust
 cargo test --workspace
 cargo build --release --workspace
 ```
@@ -137,7 +137,7 @@ Your binaries will be waiting in `target\release\`:
 <summary><strong>Install to LocalAppData, add to PATH, register file associations, and auto-start fastSearch</strong></summary>
 
 ```powershell
-$installDir = "$env:LOCALAPPDATA\Programs\rust-convert"
+$installDir = "$env:LOCALAPPDATA\Programs\makeit-rust"
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item ".\target\release\fastNotepad.exe" "$installDir\fastNotepad.exe" -Force
 Copy-Item ".\target\release\fastSearch.exe"  "$installDir\fastSearch.exe"  -Force
