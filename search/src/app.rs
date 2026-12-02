@@ -29,8 +29,7 @@ pub struct FastSearchApp {
     selected: usize,
     calc_result: Option<CalcResult>,
     focus_input: bool,
-    visible: bool,
-    hotkey_toggle: Arc<AtomicBool>,
+    hotkey_focus: Arc<AtomicBool>,
     status_toast: Option<(String, Instant)>,
     preview_cache_path: Option<String>,
     preview_cache_text: String,
@@ -43,8 +42,8 @@ impl FastSearchApp {
         let index = Arc::new(RwLock::new(IndexState::default()));
         indexer::start_indexing(Arc::clone(&index));
 
-        let hotkey_toggle = Arc::new(AtomicBool::new(false));
-        hotkey::start_hotkey_listener(cc.egui_ctx.clone(), Arc::clone(&hotkey_toggle));
+        let hotkey_focus = Arc::new(AtomicBool::new(false));
+        hotkey::start_hotkey_listener(cc.egui_ctx.clone(), Arc::clone(&hotkey_focus));
 
         let mut app = Self {
             query: String::new(),
@@ -53,8 +52,7 @@ impl FastSearchApp {
             selected: 0,
             calc_result: None,
             focus_input: true,
-            visible: true,
-            hotkey_toggle,
+            hotkey_focus,
             status_toast: None,
             preview_cache_path: None,
             preview_cache_text: String::new(),
@@ -68,15 +66,7 @@ impl FastSearchApp {
     }
 
     fn hide_window(&mut self, ctx: &egui::Context) {
-        self.visible = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-    }
-
-    fn show_window(&mut self, ctx: &egui::Context) {
-        self.visible = true;
-        self.focus_input = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
     fn recompute_results(&mut self) {
@@ -163,12 +153,9 @@ impl FastSearchApp {
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
-        if self.hotkey_toggle.swap(false, Ordering::SeqCst) {
-            if self.visible {
-                self.hide_window(ctx);
-            } else {
-                self.show_window(ctx);
-            }
+        if self.hotkey_focus.swap(false, Ordering::SeqCst) {
+            self.focus_input = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
 
         let ctrl = ctx.input(|i| i.modifiers.ctrl || i.modifiers.command);
