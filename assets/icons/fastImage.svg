@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c2c31"/>
+      <stop offset="1" stop-color="#050506"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.52" r="0.38">
+      <stop offset="0" stop-color="#a855f7" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="peak1" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#f0abfc"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="peak2" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0.5" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#fb7185"/>
+    </linearGradient>
+    <clipPath id="sqClip">
+      <rect x="64" y="64" width="896" height="896" rx="200"/>
+    </clipPath>
+  </defs>
+
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" fill="url(#glow)" clip-path="url(#sqClip)"/>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="none" stroke="url(#rim)" stroke-width="6"/>
+
+  <!-- Inner frame -->
+  <rect x="192" y="216" width="640" height="592" rx="84" fill="#111115" stroke="#ffffff" stroke-opacity="0.14" stroke-width="10"/>
+
+  <!-- Glowing sun -->
+  <circle cx="656" cy="368" r="70" fill="url(#sun)"/>
+
+  <!-- Clean geometric peaks -->
+  <path d="M240 736 L444 432 L648 736 Z" fill="url(#peak1)"/>
+  <path d="M476 736 L632 512 L784 736 Z" fill="url(#peak2)"/>
+</svg>
