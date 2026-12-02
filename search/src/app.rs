@@ -28,7 +28,6 @@ pub struct FastSearchApp {
     results: Vec<ScoredMatch>,
     selected: usize,
     calc_result: Option<CalcResult>,
-    last_latency_us: u128,
     focus_input: bool,
     visible: bool,
     hotkey_toggle: Arc<AtomicBool>,
@@ -53,7 +52,6 @@ impl FastSearchApp {
             results: Vec::new(),
             selected: 0,
             calc_result: None,
-            last_latency_us: 0,
             focus_input: true,
             visible: true,
             hotkey_toggle,
@@ -82,13 +80,11 @@ impl FastSearchApp {
     }
 
     fn recompute_results(&mut self) {
-        let start = Instant::now();
         self.calc_result = calc::try_eval(&self.query);
 
         if let Ok(guard) = self.index.read() {
             self.results = matcher::search_entries(&guard.entries, &self.query, 40);
         }
-        self.last_latency_us = start.elapsed().as_micros();
         if self.selected >= self.results.len() {
             self.selected = 0;
         }
@@ -267,13 +263,13 @@ impl eframe::App for FastSearchApp {
                             );
                             ui.add_space(6.0);
 
-                            let input_w = (ui.available_width() - 210.0).max(200.0);
+                            let input_w = (ui.available_width() - 120.0).max(200.0);
                             let resp = ui.add(
                                 egui::TextEdit::singleline(&mut self.query)
                                     .desired_width(input_w)
                                     .frame(false)
                                     .font(egui::FontId::monospace(17.0))
-                                    .hint_text("Search apps, files, =calc, >shell, g web..."),
+                                    .hint_text("Search..."),
                             );
                             if self.focus_input {
                                 resp.request_focus();
@@ -289,27 +285,27 @@ impl eframe::App for FastSearchApp {
                                 |ui| {
                                     if ui
                                         .small_button("×")
-                                        .on_hover_text("Hide (Esc)")
                                         .clicked()
                                     {
                                         self.hide_window(ctx);
                                     }
-                                    let lat_ms = self.last_latency_us as f64 / 1000.0;
-                                    let status_text = if is_indexing {
-                                        format!("SCANNING {total_indexed}")
-                                    } else {
-                                        format!("{total_indexed} ITEMS · {lat_ms:.2}ms")
-                                    };
-                                    ui.label(
-                                        egui::RichText::new(status_text)
-                                            .monospace()
-                                            .size(11.0)
-                                            .color(if is_indexing {
-                                                NEON_AMBER
-                                            } else {
-                                                TEXT_MUTED
-                                            }),
-                                    );
+                                    if let Some((msg, ts)) = &self.status_toast {
+                                        if ts.elapsed().as_secs() < 2 {
+                                            ui.label(
+                                                egui::RichText::new(msg)
+                                                    .monospace()
+                                                    .size(11.0)
+                                                    .color(NEON_CYAN),
+                                            );
+                                        }
+                                    } else if is_indexing {
+                                        ui.label(
+                                            egui::RichText::new(format!("{total_indexed}"))
+                                                .monospace()
+                                                .size(11.0)
+                                                .color(NEON_AMBER),
+                                        );
+                                    }
                                 },
                             );
                         });
@@ -368,45 +364,6 @@ impl eframe::App for FastSearchApp {
                 }
             });
 
-        egui::TopBottomPanel::bottom("search_footer")
-            .frame(
-                egui::Frame::NONE
-                    .fill(BG_OBSIDIAN)
-                    .inner_margin(egui::Margin {
-                        left: 14,
-                        right: 14,
-                        top: 6,
-                        bottom: 12,
-                    }),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(
-                            "Enter: Open  ·  Ctrl+Enter: Explorer  ·  Ctrl+C: Copy Path  ·  Alt+Space: Toggle  ·  Esc: Hide",
-                        )
-                        .monospace()
-                        .size(10.5)
-                        .color(TEXT_MUTED),
-                    );
-                    if let Some((msg, ts)) = &self.status_toast {
-                        if ts.elapsed().as_secs() < 3 {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        egui::RichText::new(msg)
-                                            .monospace()
-                                            .size(11.0)
-                                            .color(NEON_CYAN),
-                                    );
-                                },
-                            );
-                        }
-                    }
-                });
-            });
-
         egui::SidePanel::right("search_inspector")
             .resizable(false)
             .exact_width(350.0)
@@ -417,7 +374,7 @@ impl eframe::App for FastSearchApp {
                         left: 6,
                         right: 14,
                         top: 2,
-                        bottom: 2,
+                        bottom: 14,
                     }),
             )
             .show(ctx, |ui| {
@@ -447,26 +404,22 @@ impl eframe::App for FastSearchApp {
                                 )
                                 .wrap(),
                             );
-                            ui.separator();
-                            egui::ScrollArea::vertical()
-                                .id_salt("preview_scroll")
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(&self.preview_cache_text)
-                                                .monospace()
-                                                .size(12.0)
-                                                .color(TEXT_MAIN),
-                                        )
-                                        .wrap(),
-                                    );
-                                });
-                        } else {
-                            ui.label(
-                                egui::RichText::new("INSPECTOR")
-                                    .monospace()
-                                    .color(TEXT_MUTED),
-                            );
+                            if !self.preview_cache_text.is_empty() {
+                                ui.separator();
+                                egui::ScrollArea::vertical()
+                                    .id_salt("preview_scroll")
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&self.preview_cache_text)
+                                                    .monospace()
+                                                    .size(12.0)
+                                                    .color(TEXT_MAIN),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                            }
                         }
                     });
             });
@@ -479,7 +432,7 @@ impl eframe::App for FastSearchApp {
                         left: 14,
                         right: 6,
                         top: 2,
-                        bottom: 2,
+                        bottom: 14,
                     }),
             )
             .show(ctx, |ui| {
@@ -610,20 +563,15 @@ fn highlight_name(name: &str, matched: &[usize]) -> LayoutJob {
 
 fn read_file_preview(path: &Path, kind: EntryKind) -> String {
     match kind {
-        EntryKind::System => "Built-in Windows / fastSearch command.\nPress Enter to execute.".into(),
-        EntryKind::App => format!("Application shortcut / executable.\n\nPath:\n{}", path.display()),
+        EntryKind::System | EntryKind::App => String::new(),
         EntryKind::Dir => {
             let mut items = Vec::new();
             if let Ok(rd) = fs::read_dir(path) {
-                for entry in rd.filter_map(Result::ok).take(20) {
-                    items.push(format!("  • {}", entry.file_name().to_string_lossy()));
+                for entry in rd.filter_map(Result::ok).take(24) {
+                    items.push(entry.file_name().to_string_lossy().into_owned());
                 }
             }
-            if items.is_empty() {
-                "Empty directory.".into()
-            } else {
-                format!("Directory contents:\n\n{}", items.join("\n"))
-            }
+            items.join("\n")
         }
         EntryKind::File => {
             let meta = fs::metadata(path).ok();
@@ -633,10 +581,9 @@ fn read_file_preview(path: &Path, kind: EntryKind) -> String {
                 let _ = f.by_ref().take(2048).read_to_end(&mut buf);
             }
             if buf.contains(&0) {
-                format!("Binary file ({size} bytes)")
+                format!("{size} bytes")
             } else {
-                let text = String::from_utf8_lossy(&buf);
-                format!("Size: {size} bytes\n\n{text}")
+                String::from_utf8_lossy(&buf).into_owned()
             }
         }
     }

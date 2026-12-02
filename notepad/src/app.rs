@@ -989,11 +989,10 @@ impl NotepadApp {
                     let (ln, col) = doc.cursor_line_col();
                     let words = doc.word_count();
                     let chars = doc.char_count();
-                    let mins = (words + 199) / 200;
 
                     ui.label(
                         egui::RichText::new(format!(
-                            "Ln {ln}, Col {col}   ·   {words} words ({mins} min read)   ·   {chars} chars"
+                            "Ln {ln}, Col {col}  |  {words} words  |  {chars} chars"
                         ))
                         .small(),
                     );
@@ -1089,8 +1088,6 @@ impl NotepadApp {
                 let doc_id = self.docs[self.active_tab].id;
                 let edit_id = egui::Id::new(("editor", doc_id));
                 let avail_height = ui.available_height();
-                let is_empty_untitled = self.docs[self.active_tab].path.is_none()
-                    && self.docs[self.active_tab].text.is_empty();
 
                 egui::ScrollArea::both()
                     .id_salt(("editor_scroll", doc_id))
@@ -1187,30 +1184,6 @@ impl NotepadApp {
                             }
                         });
                     });
-
-                // Subtle, non-blocking empty state watermark
-                if is_empty_untitled {
-                    let rect = ui.max_rect();
-                    let hint_color = if dark_mode {
-                        egui::Color32::from_rgba_unmultiplied(150, 160, 180, 75)
-                    } else {
-                        egui::Color32::from_rgba_unmultiplied(110, 115, 128, 95)
-                    };
-                    ui.painter().text(
-                        rect.center() - egui::vec2(0.0, 24.0),
-                        egui::Align2::CENTER_CENTER,
-                        "fastNotepad",
-                        egui::FontId::proportional(26.0),
-                        hint_color,
-                    );
-                    ui.painter().text(
-                        rect.center() + egui::vec2(0.0, 12.0),
-                        egui::Align2::CENTER_CENTER,
-                        "Ctrl+O Open   ·   Ctrl+Shift+P Commands   ·   F11 Zen Mode",
-                        egui::FontId::proportional(13.0),
-                        hint_color,
-                    );
-                }
             });
     }
 
@@ -1363,7 +1336,7 @@ impl NotepadApp {
 
 impl eframe::App for NotepadApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let title = format!("{} — fastNotepad", self.current_doc().title());
+        let title = format!("{} - fastNotepad", self.current_doc().title());
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
 
         self.handle_shortcuts(ctx);
