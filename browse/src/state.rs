@@ -3,6 +3,31 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SidebarDock {
+    Left,
+    Right,
+    Collapsed,
+}
+
+impl SidebarDock {
+    pub fn next(self) -> Self {
+        match self {
+            SidebarDock::Left => SidebarDock::Right,
+            SidebarDock::Right => SidebarDock::Collapsed,
+            SidebarDock::Collapsed => SidebarDock::Left,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SidebarDock::Left => "left",
+            SidebarDock::Right => "right",
+            SidebarDock::Collapsed => "collapsed",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bookmark {
     pub title: String,
@@ -13,6 +38,7 @@ pub struct Bookmark {
 #[serde(default)]
 pub struct BrowserConfig {
     pub shield_enabled: bool,
+    pub sidebar_dock: SidebarDock,
     pub bookmarks: Vec<Bookmark>,
 }
 
@@ -20,6 +46,7 @@ impl Default for BrowserConfig {
     fn default() -> Self {
         Self {
             shield_enabled: true,
+            sidebar_dock: SidebarDock::Left,
             bookmarks: vec![
                 Bookmark {
                     title: "GitHub".into(),
@@ -79,7 +106,7 @@ impl BrowserConfig {
     pub fn toggle_bookmark(&mut self, title: &str, url: &str) {
         if let Some(pos) = self.bookmarks.iter().position(|b| b.url == url) {
             self.bookmarks.remove(pos);
-        } else if !url.is_empty() && url != "about:blank" {
+        } else if !url.is_empty() && !url.starts_with("about:") {
             self.bookmarks.push(Bookmark {
                 title: if title.is_empty() {
                     url.to_string()
@@ -172,5 +199,12 @@ mod tests {
     fn tracker_block_check() {
         assert!(is_blocked_url("https://pagead2.googlesyndication.com/foo"));
         assert!(!is_blocked_url("https://github.com/sivaahari/makeit-rust"));
+    }
+
+    #[test]
+    fn dock_cycles_cleanly() {
+        assert_eq!(SidebarDock::Left.next(), SidebarDock::Right);
+        assert_eq!(SidebarDock::Right.next(), SidebarDock::Collapsed);
+        assert_eq!(SidebarDock::Collapsed.next(), SidebarDock::Left);
     }
 }
