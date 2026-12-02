@@ -14,11 +14,15 @@ use std::path::PathBuf;
 fn main() -> eframe::Result<()> {
     let initial_files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
 
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/fastNotepad.png"))
+        .expect("valid fastNotepad icon");
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1040.0, 720.0])
             .with_min_inner_size([480.0, 320.0])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(true)
+            .with_icon(icon),
         ..Default::default()
     };
 
