@@ -238,13 +238,16 @@ impl eframe::App for FastSearchApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
 
-        egui::CentralPanel::default()
+        egui::TopBottomPanel::top("search_top")
             .frame(
                 egui::Frame::NONE
                     .fill(BG_OBSIDIAN)
-                    .stroke(egui::Stroke::new(1.2, NEON_CYAN.gamma_multiply(0.55)))
-                    .corner_radius(10.0)
-                    .inner_margin(egui::Margin::same(14)),
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 14,
+                        top: 14,
+                        bottom: 8,
+                    }),
             )
             .show(ctx, |ui| {
                 // Top Search Input Bar
@@ -312,10 +315,9 @@ impl eframe::App for FastSearchApp {
                         });
                     });
 
-                ui.add_space(10.0);
-
                 // Special Inline Cards (=calc or >shell)
                 if let Some(calc) = &self.calc_result {
+                    ui.add_space(8.0);
                     egui::Frame::NONE
                         .fill(BG_CARD)
                         .stroke(egui::Stroke::new(1.0, NEON_CYAN.gamma_multiply(0.5)))
@@ -345,8 +347,8 @@ impl eframe::App for FastSearchApp {
                                 );
                             });
                         });
-                    ui.add_space(8.0);
                 } else if let Some(cmd) = self.query.trim().strip_prefix('>') {
+                    ui.add_space(8.0);
                     egui::Frame::NONE
                         .fill(BG_CARD)
                         .stroke(egui::Stroke::new(1.0, NEON_PURPLE.gamma_multiply(0.5)))
@@ -363,155 +365,28 @@ impl eframe::App for FastSearchApp {
                                 );
                             });
                         });
-                    ui.add_space(8.0);
                 }
+            });
 
-                // Split Body: Results (left) + Live Inspector (right)
-                let body_h = (ui.available_height() - 32.0).max(120.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), body_h),
-                    egui::Layout::left_to_right(egui::Align::Min),
-                    |ui| {
-                        let total_w = ui.available_width();
-                        let left_w = total_w * 0.56;
-                        let right_w = total_w - left_w - 10.0;
-
-                        // Left: Results List
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(left_w, body_h),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                egui::ScrollArea::vertical()
-                                    .id_salt("results_scroll")
-                                    .show(ui, |ui| {
-                                        let mut single_clicked_idx = None;
-                                        let mut double_clicked_idx = None;
-                                        if let Some(guard) = self.index.read().ok() {
-                                            if self.results.is_empty() {
-                                                ui.add_space(20.0);
-                                                ui.label(
-                                                    egui::RichText::new("No matching entries.")
-                                                        .monospace()
-                                                        .color(TEXT_MUTED),
-                                                );
-                                            }
-                                            for (row_idx, m) in self.results.iter().enumerate() {
-                                                let Some(entry) = guard.entries.get(m.entry_idx)
-                                                else {
-                                                    continue;
-                                                };
-                                                let is_sel = row_idx == self.selected;
-                                                let row_bg = if is_sel {
-                                                    BG_CARD
-                                                } else {
-                                                    egui::Color32::TRANSPARENT
-                                                };
-                                                let border = if is_sel {
-                                                    egui::Stroke::new(
-                                                        1.0,
-                                                        NEON_CYAN.gamma_multiply(0.45),
-                                                    )
-                                                } else {
-                                                    egui::Stroke::NONE
-                                                };
-
-                                                let resp = egui::Frame::NONE
-                                                    .fill(row_bg)
-                                                    .stroke(border)
-                                                    .corner_radius(6.0)
-                                                    .inner_margin(egui::Margin::symmetric(10, 6))
-                                                    .show(ui, |ui| {
-                                                        ui.set_width(ui.available_width());
-                                                        ui.horizontal(|ui| {
-                                                            let col = kind_color(entry.kind);
-                                                            badge(ui, entry.kind.badge(), col);
-                                                            ui.add_space(8.0);
-                                                            let job = highlight_name(
-                                                                &entry.name,
-                                                                &m.matched_indices,
-                                                            );
-                                                            ui.label(job);
-                                                        });
-                                                    })
-                                                    .response
-                                                    .interact(egui::Sense::click());
-
-                                                if resp.clicked() {
-                                                    single_clicked_idx = Some(row_idx);
-                                                }
-                                                if resp.double_clicked() {
-                                                    double_clicked_idx = Some(row_idx);
-                                                }
-                                            }
-                                        }
-                                        if let Some(idx) = single_clicked_idx {
-                                            self.selected = idx;
-                                            self.refresh_preview();
-                                        }
-                                        if let Some(idx) = double_clicked_idx {
-                                            self.selected = idx;
-                                            self.execute_primary(ctx);
-                                        }
-                                    });
-                            },
-                        );
-
-                        ui.add_space(10.0);
-
-                        // Right: Live Inspector / Preview Pane
-                        egui::Frame::NONE
-                            .fill(BG_PANEL)
-                            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(32, 40, 56)))
-                            .corner_radius(8.0)
-                            .inner_margin(egui::Margin::same(12))
-                            .show(ui, |ui| {
-                                ui.set_width(right_w);
-                                ui.set_height(body_h);
-
-                                if let Some(entry) = self.selected_entry() {
-                                    ui.label(
-                                        egui::RichText::new(&entry.name)
-                                            .strong()
-                                            .size(16.0)
-                                            .color(NEON_CYAN),
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(&entry.path_display)
-                                            .monospace()
-                                            .size(11.0)
-                                            .color(TEXT_MUTED),
-                                    );
-                                    ui.separator();
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("preview_scroll")
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                egui::RichText::new(&self.preview_cache_text)
-                                                    .monospace()
-                                                    .size(12.0)
-                                                    .color(TEXT_MAIN),
-                                            );
-                                        });
-                                } else {
-                                    ui.label(
-                                        egui::RichText::new("INSPECTOR")
-                                            .monospace()
-                                            .color(TEXT_MUTED),
-                                    );
-                                }
-                            });
-                    },
-                );
-
-                // Bottom Footer Hints
-                ui.add_space(6.0);
+        egui::TopBottomPanel::bottom("search_footer")
+            .frame(
+                egui::Frame::NONE
+                    .fill(BG_OBSIDIAN)
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 14,
+                        top: 6,
+                        bottom: 12,
+                    }),
+            )
+            .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(
-                            "Enter: Open   ·   Ctrl+Enter: Explorer   ·   Ctrl+C: Copy Path   ·   Alt+Space: Toggle   ·   Esc: Hide",
+                            "Enter: Open  ·  Ctrl+Enter: Explorer  ·  Ctrl+C: Copy Path  ·  Alt+Space: Toggle  ·  Esc: Hide",
                         )
                         .monospace()
-                        .size(11.0)
+                        .size(10.5)
                         .color(TEXT_MUTED),
                     );
                     if let Some((msg, ts)) = &self.status_toast {
@@ -531,6 +406,166 @@ impl eframe::App for FastSearchApp {
                     }
                 });
             });
+
+        egui::SidePanel::right("search_inspector")
+            .resizable(false)
+            .exact_width(350.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(BG_OBSIDIAN)
+                    .inner_margin(egui::Margin {
+                        left: 6,
+                        right: 14,
+                        top: 2,
+                        bottom: 2,
+                    }),
+            )
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(BG_PANEL)
+                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(32, 40, 56)))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        if let Some(entry) = self.selected_entry() {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&entry.name)
+                                        .strong()
+                                        .size(15.0)
+                                        .color(NEON_CYAN),
+                                )
+                                .wrap(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&entry.path_display)
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(TEXT_MUTED),
+                                )
+                                .wrap(),
+                            );
+                            ui.separator();
+                            egui::ScrollArea::vertical()
+                                .id_salt("preview_scroll")
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&self.preview_cache_text)
+                                                .monospace()
+                                                .size(12.0)
+                                                .color(TEXT_MAIN),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        } else {
+                            ui.label(
+                                egui::RichText::new("INSPECTOR")
+                                    .monospace()
+                                    .color(TEXT_MUTED),
+                            );
+                        }
+                    });
+            });
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(BG_OBSIDIAN)
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 6,
+                        top: 2,
+                        bottom: 2,
+                    }),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("results_scroll")
+                    .show(ui, |ui| {
+                        let mut single_clicked_idx = None;
+                        let mut double_clicked_idx = None;
+                        if let Some(guard) = self.index.read().ok() {
+                            if self.results.is_empty() {
+                                ui.add_space(20.0);
+                                ui.label(
+                                    egui::RichText::new("No matching entries.")
+                                        .monospace()
+                                        .color(TEXT_MUTED),
+                                );
+                            }
+                            for (row_idx, m) in self.results.iter().enumerate() {
+                                let Some(entry) = guard.entries.get(m.entry_idx) else {
+                                    continue;
+                                };
+                                let is_sel = row_idx == self.selected;
+                                let row_bg = if is_sel {
+                                    BG_CARD
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                };
+                                let border = if is_sel {
+                                    egui::Stroke::new(1.0, NEON_CYAN.gamma_multiply(0.45))
+                                } else {
+                                    egui::Stroke::NONE
+                                };
+
+                                let resp = egui::Frame::NONE
+                                    .fill(row_bg)
+                                    .stroke(border)
+                                    .corner_radius(6.0)
+                                    .inner_margin(egui::Margin::symmetric(10, 6))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            let col = kind_color(entry.kind);
+                                            badge(ui, entry.kind.badge(), col);
+                                            ui.add_space(8.0);
+                                            let job =
+                                                highlight_name(&entry.name, &m.matched_indices);
+                                            ui.label(job);
+                                        });
+                                    })
+                                    .response
+                                    .interact(egui::Sense::click());
+
+                                if resp.clicked() {
+                                    single_clicked_idx = Some(row_idx);
+                                }
+                                if resp.double_clicked() {
+                                    double_clicked_idx = Some(row_idx);
+                                }
+                            }
+                        }
+                        if let Some(idx) = single_clicked_idx {
+                            self.selected = idx;
+                            self.refresh_preview();
+                        }
+                        if let Some(idx) = double_clicked_idx {
+                            self.selected = idx;
+                            self.execute_primary(ctx);
+                        }
+                    });
+            });
+
+        // Crisp 1px neon border around the entire fixed-size window
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("outer_border"),
+        ));
+        painter.rect_stroke(
+            ctx.screen_rect().shrink(0.6),
+            8.0,
+            egui::Stroke::new(1.2, NEON_CYAN.gamma_multiply(0.55)),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
     }
 }
 

@@ -34,7 +34,6 @@ enum CommandId {
     ToggleSyntax,
     ToggleStatusBar,
     ToggleMonospace,
-    ToggleDarkMode,
     ToggleAutoSave,
     ZoomIn,
     ZoomOut,
@@ -73,7 +72,6 @@ const COMMANDS: &[PaletteCommand] = &[
     PaletteCommand { id: CommandId::ToggleSyntax, label: "View: Toggle Syntax Highlighting", shortcut: "" },
     PaletteCommand { id: CommandId::ToggleStatusBar, label: "View: Toggle Status Bar", shortcut: "" },
     PaletteCommand { id: CommandId::ToggleMonospace, label: "View: Toggle Monospace Font", shortcut: "" },
-    PaletteCommand { id: CommandId::ToggleDarkMode, label: "View: Toggle Dark / Light Theme", shortcut: "" },
     PaletteCommand { id: CommandId::ToggleAutoSave, label: "File: Toggle Auto-Save", shortcut: "" },
     PaletteCommand { id: CommandId::ZoomIn, label: "View: Zoom In", shortcut: "Ctrl++" },
     PaletteCommand { id: CommandId::ZoomOut, label: "View: Zoom Out", shortcut: "Ctrl+-" },
@@ -102,7 +100,7 @@ pub struct NotepadApp {
 impl NotepadApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
         let config = AppConfig::load();
-        apply_theme(&cc.egui_ctx, config.dark_mode);
+        apply_theme(&cc.egui_ctx);
 
         let mut app = Self {
             docs: Vec::new(),
@@ -326,7 +324,7 @@ impl NotepadApp {
         self.config.save();
     }
 
-    fn execute_command(&mut self, ctx: &egui::Context, cmd: CommandId) {
+    fn execute_command(&mut self, _ctx: &egui::Context, cmd: CommandId) {
         match cmd {
             CommandId::NewTab => self.new_tab(),
             CommandId::OpenFile => self.open_dialog(),
@@ -447,11 +445,6 @@ impl NotepadApp {
             }
             CommandId::ToggleMonospace => {
                 self.config.monospace = !self.config.monospace;
-                self.config.save();
-            }
-            CommandId::ToggleDarkMode => {
-                self.config.dark_mode = !self.config.dark_mode;
-                apply_theme(ctx, self.config.dark_mode);
                 self.config.save();
             }
             CommandId::ToggleAutoSave => {
@@ -606,11 +599,7 @@ impl NotepadApp {
         if self.zen_mode {
             return;
         }
-        let panel_bg = if self.config.dark_mode {
-            egui::Color32::from_rgb(24, 27, 34)
-        } else {
-            egui::Color32::from_rgb(218, 215, 205)
-        };
+        let panel_bg = egui::Color32::from_rgb(24, 27, 34);
 
         egui::TopBottomPanel::top("header_bar")
             .frame(
@@ -766,14 +755,6 @@ impl NotepadApp {
 
                     // Right-side quick utility buttons
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let theme_icon = if self.config.dark_mode { "☀" } else { "🌙" };
-                        if ui
-                            .small_button(theme_icon)
-                            .on_hover_text("Toggle Dark / Light Theme")
-                            .clicked()
-                        {
-                            self.execute_command(ctx, CommandId::ToggleDarkMode);
-                        }
                         if ui
                             .small_button("⛶")
                             .on_hover_text("Zen Mode (F11)")
@@ -805,11 +786,7 @@ impl NotepadApp {
                                             let is_active = idx == self.active_tab;
                                             let title = doc.title();
                                             let pill_bg = if is_active {
-                                                if self.config.dark_mode {
-                                                    egui::Color32::from_rgb(38, 43, 54)
-                                                } else {
-                                                    egui::Color32::from_rgb(232, 230, 223)
-                                                }
+                                                egui::Color32::from_rgb(38, 43, 54)
                                             } else {
                                                 egui::Color32::TRANSPARENT
                                             };
@@ -998,11 +975,7 @@ impl NotepadApp {
         if self.zen_mode || !self.config.show_status_bar {
             return;
         }
-        let panel_bg = if self.config.dark_mode {
-            egui::Color32::from_rgb(24, 27, 34)
-        } else {
-            egui::Color32::from_rgb(218, 215, 205)
-        };
+        let panel_bg = egui::Color32::from_rgb(24, 27, 34);
 
         egui::TopBottomPanel::bottom("status_bar")
             .frame(
@@ -1091,7 +1064,7 @@ impl NotepadApp {
         let font_id = egui::FontId::new(self.config.font_size, font_family);
         let word_wrap = self.config.word_wrap;
         let show_gutter = self.config.show_line_numbers && !word_wrap;
-        let dark_mode = self.config.dark_mode;
+        let dark_mode = true;
         let syntax_enabled = self.config.syntax_highlighting;
         let search_matches = if self.search.open {
             self.search.matches.clone()
@@ -1104,11 +1077,7 @@ impl NotepadApp {
             None
         };
 
-        let editor_bg = if dark_mode {
-            egui::Color32::from_rgb(22, 24, 29)
-        } else {
-            egui::Color32::from_rgb(232, 230, 223)
-        };
+        let editor_bg = egui::Color32::from_rgb(22, 24, 29);
 
         egui::CentralPanel::default()
             .frame(
@@ -1410,21 +1379,10 @@ impl eframe::App for NotepadApp {
     }
 }
 
-fn apply_theme(ctx: &egui::Context, dark: bool) {
-    let mut visuals = if dark {
-        egui::Visuals::dark()
-    } else {
-        egui::Visuals::light()
-    };
-    if dark {
-        visuals.panel_fill = egui::Color32::from_rgb(24, 27, 34);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(22, 24, 29);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(56, 86, 138);
-    } else {
-        visuals.panel_fill = egui::Color32::from_rgb(218, 215, 205);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(232, 230, 223);
-        visuals.window_fill = egui::Color32::from_rgb(225, 222, 214);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(165, 192, 230);
-    }
+fn apply_theme(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = egui::Color32::from_rgb(24, 27, 34);
+    visuals.extreme_bg_color = egui::Color32::from_rgb(22, 24, 29);
+    visuals.selection.bg_fill = egui::Color32::from_rgb(56, 86, 138);
     ctx.set_visuals(visuals);
 }

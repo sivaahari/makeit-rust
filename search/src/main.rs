@@ -13,7 +13,9 @@ use eframe::egui;
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([860.0, 500.0])
+            .with_inner_size([860.0, 520.0])
+            .with_position([16.0, 16.0])
+            .with_resizable(false)
             .with_decorations(false)
             .with_always_on_top()
             .with_transparent(true),

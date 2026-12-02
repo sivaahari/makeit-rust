@@ -8,7 +8,6 @@ const MAX_RECENT_FILES: usize = 12;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
-    pub dark_mode: bool,
     pub font_size: f32,
     pub word_wrap: bool,
     pub show_line_numbers: bool,
@@ -23,7 +22,6 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            dark_mode: true,
             font_size: 13.5,
             word_wrap: false,
             show_line_numbers: true,
