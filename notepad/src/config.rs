@@ -24,7 +24,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             dark_mode: true,
-            font_size: 15.0,
+            font_size: 13.5,
             word_wrap: false,
             show_line_numbers: true,
             monospace: true,

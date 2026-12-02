@@ -322,7 +322,7 @@ impl NotepadApp {
     }
 
     fn reset_zoom(&mut self) {
-        self.config.font_size = 15.0;
+        self.config.font_size = 13.5;
         self.config.save();
     }
 
@@ -609,7 +609,7 @@ impl NotepadApp {
         let panel_bg = if self.config.dark_mode {
             egui::Color32::from_rgb(24, 27, 34)
         } else {
-            egui::Color32::from_rgb(240, 239, 234)
+            egui::Color32::from_rgb(218, 215, 205)
         };
 
         egui::TopBottomPanel::top("header_bar")
@@ -808,7 +808,7 @@ impl NotepadApp {
                                                 if self.config.dark_mode {
                                                     egui::Color32::from_rgb(38, 43, 54)
                                                 } else {
-                                                    egui::Color32::from_rgb(255, 255, 255)
+                                                    egui::Color32::from_rgb(232, 230, 223)
                                                 }
                                             } else {
                                                 egui::Color32::TRANSPARENT
@@ -1001,7 +1001,7 @@ impl NotepadApp {
         let panel_bg = if self.config.dark_mode {
             egui::Color32::from_rgb(24, 27, 34)
         } else {
-            egui::Color32::from_rgb(240, 239, 234)
+            egui::Color32::from_rgb(218, 215, 205)
         };
 
         egui::TopBottomPanel::bottom("status_bar")
@@ -1026,7 +1026,7 @@ impl NotepadApp {
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let zoom_pct = ((self.config.font_size / 15.0) * 100.0).round() as i32;
+                        let zoom_pct = ((self.config.font_size / 13.5) * 100.0).round() as i32;
                         if ui
                             .small_button(format!("{zoom_pct}%"))
                             .on_hover_text("Click to reset zoom")
@@ -1107,7 +1107,7 @@ impl NotepadApp {
         let editor_bg = if dark_mode {
             egui::Color32::from_rgb(22, 24, 29)
         } else {
-            egui::Color32::from_rgb(250, 249, 246)
+            egui::Color32::from_rgb(232, 230, 223)
         };
 
         egui::CentralPanel::default()
@@ -1421,9 +1421,10 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
         visuals.extreme_bg_color = egui::Color32::from_rgb(22, 24, 29);
         visuals.selection.bg_fill = egui::Color32::from_rgb(56, 86, 138);
     } else {
-        visuals.panel_fill = egui::Color32::from_rgb(240, 239, 234);
-        visuals.extreme_bg_color = egui::Color32::from_rgb(250, 249, 246);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(180, 208, 250);
+        visuals.panel_fill = egui::Color32::from_rgb(218, 215, 205);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(232, 230, 223);
+        visuals.window_fill = egui::Color32::from_rgb(225, 222, 214);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(165, 192, 230);
     }
     ctx.set_visuals(visuals);
 }
