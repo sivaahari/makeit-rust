@@ -1,0 +1,20 @@
+[package]
+name = "fast-browse"
+version = "0.1.0"
+edition = "2024"
+description = "fastBrowse — Minimal, fast native Windows browser shell written in Rust"
+
+[[bin]]
+name = "fastBrowse"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.32"
+wry = "0.50"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+image = "0.25"
+
+[build-dependencies]
+winres = "0.1"

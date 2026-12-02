@@ -32,6 +32,7 @@ This repo is an ongoing experiment in replacing the everyday Windows utilities y
 | **Notepad** | **fastNotepad** | Dark-only, tabs, hot-exit session restore, regex find/replace, syntax highlighting, command palette |
 | **Windows Search** | **fastSearch** | Local fuzzy search, zero Bing, inline DEC/HEX/BIN calculator, PowerShell runner, live file preview |
 | **Windows Photos** | **fastImage** | Instant cold start, smooth pan/zoom, folder cycling, lossless rotate/flip, format-converting save |
+| **Edge / Chrome** | **fastBrowse** | 3.1 MB minimal shell, tabs, omnibar, bookmarks, built-in tracker shield, zero background bloat |
 
 ---
 
@@ -109,6 +110,29 @@ This repo is an ongoing experiment in replacing the everyday Windows utilities y
       </details>
     </td>
   </tr>
+  <tr>
+    <td width="92" align="center">
+      <img src="assets/icons/fastBrowse.svg" width="64" alt="fastBrowse"/>
+    </td>
+    <td>
+      <h3>fastBrowse</h3>
+      <p>
+        A 3.1 MB minimal browser shell built on Rust + Windows WebView2. No sidebar clutter, no shopping prompts, no background updaters—just tabs, an omnibar, bookmarks, and a built-in tracker shield.
+      </p>
+      <details>
+        <summary><strong>Shortcuts &amp; features</strong></summary>
+        <br/>
+        <ul>
+          <li><code>Ctrl+T</code> / <code>Ctrl+W</code> / <code>Ctrl+Tab</code> — New tab, close tab, cycle tabs</li>
+          <li><code>Ctrl+L</code> — Focus omnibar (auto-detects URLs vs DuckDuckGo search)</li>
+          <li><code>Ctrl+R</code> / <code>F5</code> · <code>Alt+Left</code> / <code>Alt+Right</code> — Reload, back, forward</li>
+          <li><code>F11</code> — Borderless fullscreen</li>
+          <li><strong>Tracker Shield (<code>S</code>):</strong> Blocks common ad and analytics domains at navigation</li>
+          <li><strong>Bookmarks:</strong> One-click star toggle persisted locally</li>
+        </ul>
+      </details>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -128,6 +152,7 @@ Your binaries will be waiting in `target\release\`:
 * `fastNotepad.exe`
 * `fastSearch.exe`
 * `fastImage.exe`
+* `fastBrowse.exe`
 
 ---
 

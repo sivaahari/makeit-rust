@@ -4,4 +4,5 @@ members = [
     "notepad",
     "search",
     "image",
+    "browse",
 ]

@@ -5,7 +5,7 @@ import tempfile
 from PIL import Image
 
 ASSETS = os.path.join(os.path.dirname(__file__), "..", "assets", "icons")
-APPS = ["fastNotepad", "fastSearch", "fastImage"]
+APPS = ["fastNotepad", "fastSearch", "fastImage", "fastBrowse"]
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 
