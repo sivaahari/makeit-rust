@@ -13,6 +13,7 @@ pub struct FastImageApp {
     zoom: f32,
     pan: egui::Vec2,
     fullscreen: bool,
+    pinned: bool,
     show_info: bool,
     confirm_delete: bool,
     status_msg: Option<String>,
@@ -31,6 +32,7 @@ impl FastImageApp {
             zoom: 1.0,
             pan: egui::Vec2::ZERO,
             fullscreen: false,
+            pinned: false,
             show_info: false,
             confirm_delete: false,
             status_msg: None,
@@ -326,6 +328,35 @@ impl FastImageApp {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("✕").on_hover_text("Close").clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                        if ui
+                            .small_button(if is_max { "❐" } else { "□" })
+                            .on_hover_text("Maximize / Restore")
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
+                        }
+                        if ui.small_button("─").on_hover_text("Minimize").clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        if ui
+                            .selectable_label(self.pinned, "📌")
+                            .on_hover_text("Always on Top")
+                            .clicked()
+                        {
+                            self.pinned = !self.pinned;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                                if self.pinned {
+                                    egui::WindowLevel::AlwaysOnTop
+                                } else {
+                                    egui::WindowLevel::Normal
+                                },
+                            ));
+                        }
+                        ui.separator();
                         if ui.small_button("⛶").on_hover_text("Fullscreen (F11)").clicked() {
                             self.fullscreen = !self.fullscreen;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
@@ -398,6 +429,21 @@ impl FastImageApp {
 
                             if let Some(img) = &self.current {
                                 ui.weak(format!("{}×{}", img.width, img.height));
+                            }
+                        }
+
+                        // Drag empty bar space to move frameless window
+                        let drag_rect = ui.available_rect_before_wrap();
+                        if drag_rect.width() > 8.0 {
+                            let drag_resp =
+                                ui.allocate_rect(drag_rect, egui::Sense::click_and_drag());
+                            if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                            }
+                            if drag_resp.double_clicked() {
+                                let is_max =
+                                    ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
                             }
                         }
                     });

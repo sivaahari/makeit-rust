@@ -93,6 +93,7 @@ pub struct NotepadApp {
     goto_input: String,
     goto_focus: bool,
     pending_close_tab: Option<usize>,
+    pinned: bool,
     status_message: Option<String>,
     focus_editor: bool,
 }
@@ -117,6 +118,7 @@ impl NotepadApp {
             goto_input: String::new(),
             goto_focus: false,
             pending_close_tab: None,
+            pinned: false,
             status_message: None,
             focus_editor: true,
         };
@@ -753,8 +755,45 @@ impl NotepadApp {
 
                     ui.separator();
 
-                    // Right-side quick utility buttons
+                    // Right-side window & utility controls
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("✕")
+                            .on_hover_text("Close")
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                        if ui
+                            .small_button(if is_max { "❐" } else { "□" })
+                            .on_hover_text("Maximize / Restore")
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
+                        }
+                        if ui
+                            .small_button("─")
+                            .on_hover_text("Minimize")
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        if ui
+                            .selectable_label(self.pinned, "📌")
+                            .on_hover_text("Always on Top")
+                            .clicked()
+                        {
+                            self.pinned = !self.pinned;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                                if self.pinned {
+                                    egui::WindowLevel::AlwaysOnTop
+                                } else {
+                                    egui::WindowLevel::Normal
+                                },
+                            ));
+                        }
+                        ui.separator();
                         if ui
                             .small_button("⛶")
                             .on_hover_text("Zen Mode (F11)")
@@ -827,6 +866,22 @@ impl NotepadApp {
                                             .clicked()
                                         {
                                             self.new_tab();
+                                        }
+
+                                        // Drag empty space in header to move frameless window
+                                        let drag_rect = ui.available_rect_before_wrap();
+                                        if drag_rect.width() > 8.0 {
+                                            let drag_resp = ui.allocate_rect(
+                                                drag_rect,
+                                                egui::Sense::click_and_drag(),
+                                            );
+                                            if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                                            }
+                                            if drag_resp.double_clicked() {
+                                                let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
+                                            }
                                         }
 
                                         if let Some(idx) = switch_to {

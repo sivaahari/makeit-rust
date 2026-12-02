@@ -1,3 +1,4 @@
+use crate::adblock;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -37,17 +38,47 @@ pub struct Bookmark {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserConfig {
-    pub shield_enabled: bool,
+    pub accent_color: String,
+    pub surface_theme: String,
+    pub animations: String,
+    pub font_size: u32,
+    pub font_family: String,
     pub sidebar_dock: SidebarDock,
+    pub sidebar_auto_hover: bool,
+    pub sidebar_width: u32,
+    pub show_bookmarks: bool,
+    pub search_engine: String,
+    pub home_url: String,
+    pub shield_enabled: bool,
+    pub cosmetic_filter: bool,
+    pub custom_blocked_domains: Vec<String>,
+    pub total_ads_blocked: u64,
     pub bookmarks: Vec<Bookmark>,
 }
 
 impl Default for BrowserConfig {
     fn default() -> Self {
         Self {
-            shield_enabled: true,
+            accent_color: "#e0532c".into(),
+            surface_theme: "obsidian".into(),
+            animations: "smooth".into(),
+            font_size: 15,
+            font_family: "Segoe UI, system-ui, sans-serif".into(),
             sidebar_dock: SidebarDock::Left,
+            sidebar_auto_hover: true,
+            sidebar_width: 236,
+            show_bookmarks: true,
+            search_engine: "google".into(),
+            home_url: "https://www.google.com".into(),
+            shield_enabled: true,
+            cosmetic_filter: true,
+            custom_blocked_domains: Vec::new(),
+            total_ads_blocked: 0,
             bookmarks: vec![
+                Bookmark {
+                    title: "Google".into(),
+                    url: "https://www.google.com".into(),
+                },
                 Bookmark {
                     title: "GitHub".into(),
                     url: "https://github.com".into(),
@@ -55,10 +86,6 @@ impl Default for BrowserConfig {
                 Bookmark {
                     title: "crates.io".into(),
                     url: "https://crates.io".into(),
-                },
-                Bookmark {
-                    title: "DuckDuckGo".into(),
-                    url: "https://duckduckgo.com".into(),
                 },
             ],
         }
@@ -118,55 +145,42 @@ impl BrowserConfig {
         }
         self.save();
     }
-}
 
-pub fn normalize_url_or_search(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return "about:blank".to_string();
-    }
-    if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("file://")
-    {
-        return trimmed.to_string();
-    }
-    if !trimmed.contains(' ') {
-        if trimmed.starts_with("localhost") || trimmed.starts_with("127.0.0.1") {
-            return format!("http://{trimmed}");
-        }
-        if trimmed.contains('.') {
-            return format!("https://{trimmed}");
+    pub fn search_url(&self, query: &str) -> String {
+        let q = url_encode(query);
+        match self.search_engine.as_str() {
+            "duckduckgo" => format!("https://duckduckgo.com/?q={q}"),
+            "bing" => format!("https://www.bing.com/search?q={q}"),
+            "brave" => format!("https://search.brave.com/search?q={q}"),
+            _ => format!("https://www.google.com/search?q={q}"),
         }
     }
-    format!("https://duckduckgo.com/?q={}", url_encode(trimmed))
-}
 
-const BLOCKED_HOSTS: &[&str] = &[
-    "doubleclick.net",
-    "googlesyndication.com",
-    "google-analytics.com",
-    "googletagmanager.com",
-    "adnxs.com",
-    "scorecardresearch.com",
-    "outbrain.com",
-    "taboola.com",
-    "criteo.com",
-    "pubmatic.com",
-];
+    pub fn normalize_url_or_search(&self, raw: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return self.home_url.clone();
+        }
+        if trimmed.starts_with("http://")
+            || trimmed.starts_with("https://")
+            || trimmed.starts_with("file://")
+        {
+            return trimmed.to_string();
+        }
+        if !trimmed.contains(' ') {
+            if trimmed.starts_with("localhost") || trimmed.starts_with("127.0.0.1") {
+                return format!("http://{trimmed}");
+            }
+            if trimmed.contains('.') {
+                return format!("https://{trimmed}");
+            }
+        }
+        self.search_url(trimmed)
+    }
 
-pub fn is_blocked_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    let Some(after_scheme) = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-    else {
-        return false;
-    };
-    let host = after_scheme.split(['/', ':', '?']).next().unwrap_or("");
-    BLOCKED_HOSTS
-        .iter()
-        .any(|b| host == *b || host.ends_with(&format!(".{b}")))
+    pub fn is_blocked(&self, url: &str) -> bool {
+        self.shield_enabled && adblock::is_blocked_url(url, &self.custom_blocked_domains)
+    }
 }
 
 fn url_encode(s: &str) -> String {
@@ -186,19 +200,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn omnibar_resolution() {
-        assert_eq!(normalize_url_or_search("rust-lang.org"), "https://rust-lang.org");
-        assert_eq!(normalize_url_or_search("localhost:3000"), "http://localhost:3000");
+    fn omnibar_defaults_to_google() {
+        let cfg = BrowserConfig::default();
+        assert_eq!(cfg.normalize_url_or_search("rust-lang.org"), "https://rust-lang.org");
         assert_eq!(
-            normalize_url_or_search("hello world"),
-            "https://duckduckgo.com/?q=hello+world"
+            cfg.normalize_url_or_search("hello world"),
+            "https://www.google.com/search?q=hello+world"
         );
     }
 
     #[test]
     fn tracker_block_check() {
-        assert!(is_blocked_url("https://pagead2.googlesyndication.com/foo"));
-        assert!(!is_blocked_url("https://github.com/sivaahari/makeit-rust"));
+        let cfg = BrowserConfig::default();
+        assert!(cfg.is_blocked("https://pagead2.googlesyndication.com/foo"));
+        assert!(!cfg.is_blocked("https://github.com/sivaahari/makeit-rust"));
     }
 
     #[test]

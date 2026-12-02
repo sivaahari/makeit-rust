@@ -21,6 +21,7 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1040.0, 720.0])
             .with_min_inner_size([480.0, 320.0])
+            .with_decorations(false)
             .with_drag_and_drop(true)
             .with_icon(icon),
         ..Default::default()

@@ -1,24 +1,24 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adblock;
 mod chrome;
 mod state;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use state::{Bookmark, BrowserConfig, SidebarDock};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Fullscreen, Icon, WindowBuilder};
 use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
-const TOP_HEIGHT: u32 = 46;
-const SIDEBAR_WIDTH: u32 = 228;
+const TOP_HEIGHT: u32 = 48;
+const SIDEBAR_MINI_WIDTH: u32 = 46;
 
 #[derive(Debug)]
 enum UserEvent {
-    Ipc(String),
+    Ipc(u64, String),
     UrlChanged(u64, String),
     TitleChanged(u64, String),
     LoadState(u64, bool),
@@ -33,6 +33,7 @@ struct Tab {
     loading: bool,
     blocked_count: u32,
     zoom: f64,
+    is_settings: bool,
     webview: WebView,
 }
 
@@ -53,6 +54,11 @@ struct TopBarState<'a> {
     pinned: bool,
     zoom: f64,
     dock: &'static str,
+    accent: &'a str,
+    surface: &'a str,
+    font_family: &'a str,
+    font_size: u32,
+    animations: &'a str,
 }
 
 #[derive(Serialize)]
@@ -60,7 +66,33 @@ struct SidebarState<'a> {
     tabs: Vec<UiTab<'a>>,
     active_id: u64,
     dock: &'static str,
+    auto_hover: bool,
+    hovered: bool,
+    show_bookmarks: bool,
     bookmarks: &'a [Bookmark],
+    accent: &'a str,
+    surface: &'a str,
+    font_family: &'a str,
+    font_size: u32,
+    animations: &'a str,
+}
+
+#[derive(Deserialize)]
+struct SettingsPatch {
+    accent_color: String,
+    surface_theme: String,
+    animations: String,
+    font_size: u32,
+    font_family: String,
+    sidebar_dock: SidebarDock,
+    sidebar_auto_hover: bool,
+    sidebar_width: u32,
+    show_bookmarks: bool,
+    search_engine: String,
+    home_url: String,
+    shield_enabled: bool,
+    cosmetic_filter: bool,
+    custom_blocked_domains: Vec<String>,
 }
 
 fn load_window_icon() -> Option<Icon> {
@@ -71,10 +103,14 @@ fn load_window_icon() -> Option<Icon> {
 }
 
 fn main() -> wry::Result<()> {
-    let initial_url = std::env::args()
-        .nth(1)
-        .map(|s| state::normalize_url_or_search(&s))
-        .unwrap_or_else(|| "https://duckduckgo.com".to_string());
+    let config_arc = Arc::new(RwLock::new(BrowserConfig::load()));
+    let initial_url = {
+        let cfg = config_arc.read().unwrap();
+        std::env::args()
+            .nth(1)
+            .map(|s| cfg.normalize_url_or_search(&s))
+            .unwrap_or_else(|| cfg.home_url.clone())
+    };
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -82,16 +118,14 @@ fn main() -> wry::Result<()> {
     let mut wb = WindowBuilder::new()
         .with_title("fastBrowse")
         .with_decorations(false)
-        .with_inner_size(LogicalSize::new(1240.0, 800.0));
+        .with_inner_size(LogicalSize::new(1280.0, 820.0));
     if let Some(icon) = load_window_icon() {
         wb = wb.with_window_icon(Some(icon));
     }
     let window = wb.build(&event_loop).expect("failed to create window");
 
-    let mut config = BrowserConfig::load();
     let mut pinned = false;
-    let shield_flag = Arc::new(AtomicBool::new(config.shield_enabled));
-
+    let mut sidebar_hovered = false;
     let mut web_context = WebContext::new(Some(BrowserConfig::data_dir()));
 
     let top_proxy = proxy.clone();
@@ -100,40 +134,51 @@ fn main() -> wry::Result<()> {
         .with_initialization_script(chrome::KEY_BRIDGE_JS)
         .with_bounds(top_rect(&window))
         .with_ipc_handler(move |req| {
-            let _ = top_proxy.send_event(UserEvent::Ipc(req.body().to_string()));
+            let _ = top_proxy.send_event(UserEvent::Ipc(0, req.body().to_string()));
         })
         .build_as_child(&window)?;
 
     let side_proxy = proxy.clone();
+    let (init_dock, init_hover, init_sw) = {
+        let c = config_arc.read().unwrap();
+        (c.sidebar_dock, c.sidebar_auto_hover, c.sidebar_width)
+    };
     let sidebar_wv = WebViewBuilder::new()
         .with_html(chrome::SIDEBAR_HTML)
         .with_initialization_script(chrome::KEY_BRIDGE_JS)
-        .with_visible(config.sidebar_dock != SidebarDock::Collapsed)
-        .with_bounds(sidebar_rect(&window, config.sidebar_dock))
+        .with_visible(init_dock != SidebarDock::Collapsed)
+        .with_bounds(sidebar_rect(&window, init_dock, init_hover, false, init_sw))
         .with_ipc_handler(move |req| {
-            let _ = side_proxy.send_event(UserEvent::Ipc(req.body().to_string()));
+            let _ = side_proxy.send_event(UserEvent::Ipc(0, req.body().to_string()));
         })
         .build_as_child(&window)?;
 
     let mut next_id = 1u64;
     let mut tabs: Vec<Tab> = Vec::new();
-    let mut active_id: u64;
-
     let first_tab = create_tab(
         next_id,
-        &initial_url,
+        Some(&initial_url),
+        None,
         true,
         &window,
-        config.sidebar_dock,
+        &config_arc,
+        false,
         &mut web_context,
         &proxy,
-        &shield_flag,
     )?;
-    active_id = first_tab.id;
+    let mut active_id = first_tab.id;
     next_id += 1;
     tabs.push(first_tab);
 
-    sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
+    sync_ui(
+        &top_wv,
+        &sidebar_wv,
+        &tabs,
+        active_id,
+        &config_arc.read().unwrap(),
+        pinned,
+        sidebar_hovered,
+    );
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -149,14 +194,25 @@ fn main() -> wry::Result<()> {
                 event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => {
-                relayout(&window, &top_wv, &sidebar_wv, &tabs, config.sidebar_dock);
+                let c = config_arc.read().unwrap();
+                relayout(
+                    &window,
+                    &top_wv,
+                    &sidebar_wv,
+                    &tabs,
+                    c.sidebar_dock,
+                    c.sidebar_auto_hover,
+                    sidebar_hovered,
+                    c.sidebar_width,
+                );
             }
             Event::UserEvent(ev) => match ev {
                 UserEvent::UrlChanged(id, url) => {
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                         t.url = url;
                         if id == active_id {
-                            sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
+                            let c = config_arc.read().unwrap();
+                            sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
                         }
                     }
                 }
@@ -166,33 +222,47 @@ fn main() -> wry::Result<()> {
                         if id == active_id {
                             window.set_title(&format!("{} - fastBrowse", t.title));
                         }
-                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
+                        let c = config_arc.read().unwrap();
+                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
                     }
                 }
                 UserEvent::LoadState(id, loading) => {
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                         t.loading = loading;
-                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
+                        if !loading && t.is_settings {
+                            if let Ok(json) = serde_json::to_string(&*config_arc.read().unwrap()) {
+                                let _ = t.webview.evaluate_script(&format!("window.loadSettings({json});"));
+                            }
+                        }
+                        let c = config_arc.read().unwrap();
+                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
                     }
                 }
                 UserEvent::TrackerBlocked(id) => {
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                         t.blocked_count += 1;
-                        if id == active_id {
-                            sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
-                        }
+                    }
+                    {
+                        let mut c = config_arc.write().unwrap();
+                        c.total_ads_blocked += 1;
+                        c.save();
+                    }
+                    if id == active_id {
+                        let c = config_arc.read().unwrap();
+                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
                     }
                 }
                 UserEvent::NewWindow(url) => {
                     if let Ok(tab) = create_tab(
                         next_id,
-                        &url,
+                        Some(&url),
+                        None,
                         true,
                         &window,
-                        config.sidebar_dock,
+                        &config_arc,
+                        sidebar_hovered,
                         &mut web_context,
                         &proxy,
-                        &shield_flag,
                     ) {
                         for t in &tabs {
                             let _ = t.webview.set_visible(false);
@@ -200,10 +270,27 @@ fn main() -> wry::Result<()> {
                         active_id = tab.id;
                         next_id += 1;
                         tabs.push(tab);
-                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
+                        let c = config_arc.read().unwrap();
+                        sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
                     }
                 }
-                UserEvent::Ipc(msg) => {
+                UserEvent::Ipc(tab_id, msg) => {
+                    if msg == "ad_blocked" {
+                        if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
+                            t.blocked_count += 1;
+                        }
+                        {
+                            let mut c = config_arc.write().unwrap();
+                            c.total_ads_blocked += 1;
+                            c.save();
+                        }
+                        if tab_id == active_id {
+                            let c = config_arc.read().unwrap();
+                            sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
+                        }
+                        return;
+                    }
+
                     match msg.as_str() {
                         "win_drag" => {
                             let _ = window.drag_window();
@@ -225,21 +312,96 @@ fn main() -> wry::Result<()> {
                             pinned = !pinned;
                             window.set_always_on_top(pinned);
                         }
-                        "cycle_dock" => {
-                            config.sidebar_dock = config.sidebar_dock.next();
-                            config.save();
-                            relayout(&window, &top_wv, &sidebar_wv, &tabs, config.sidebar_dock);
+                        "sidebar_hover:1" => {
+                            sidebar_hovered = true;
+                            let c = config_arc.read().unwrap();
+                            relayout(
+                                &window,
+                                &top_wv,
+                                &sidebar_wv,
+                                &tabs,
+                                c.sidebar_dock,
+                                c.sidebar_auto_hover,
+                                sidebar_hovered,
+                                c.sidebar_width,
+                            );
                         }
-                        "new_tab" => {
-                            if let Ok(tab) = create_tab(
+                        "sidebar_hover:0" => {
+                            sidebar_hovered = false;
+                            let c = config_arc.read().unwrap();
+                            relayout(
+                                &window,
+                                &top_wv,
+                                &sidebar_wv,
+                                &tabs,
+                                c.sidebar_dock,
+                                c.sidebar_auto_hover,
+                                sidebar_hovered,
+                                c.sidebar_width,
+                            );
+                        }
+                        "cycle_dock" => {
+                            {
+                                let mut c = config_arc.write().unwrap();
+                                c.sidebar_dock = c.sidebar_dock.next();
+                                c.save();
+                            }
+                            let c = config_arc.read().unwrap();
+                            relayout(
+                                &window,
+                                &top_wv,
+                                &sidebar_wv,
+                                &tabs,
+                                c.sidebar_dock,
+                                c.sidebar_auto_hover,
+                                sidebar_hovered,
+                                c.sidebar_width,
+                            );
+                        }
+                        "open_settings" => {
+                            if let Some(existing) = tabs.iter().find(|t| t.is_settings) {
+                                active_id = existing.id;
+                                for t in &tabs {
+                                    let _ = t.webview.set_visible(t.id == active_id);
+                                }
+                                if let Ok(json) = serde_json::to_string(&*config_arc.read().unwrap()) {
+                                    let _ = existing.webview.evaluate_script(&format!("window.loadSettings({json});"));
+                                }
+                            } else if let Ok(mut tab) = create_tab(
                                 next_id,
-                                "https://duckduckgo.com",
+                                None,
+                                Some(chrome::SETTINGS_HTML),
                                 true,
                                 &window,
-                                config.sidebar_dock,
+                                &config_arc,
+                                sidebar_hovered,
                                 &mut web_context,
                                 &proxy,
-                                &shield_flag,
+                            ) {
+                                tab.title = "Settings".into();
+                                tab.url = "fastbrowse://settings".into();
+                                tab.is_settings = true;
+                                tab.loading = false;
+                                for t in &tabs {
+                                    let _ = t.webview.set_visible(false);
+                                }
+                                active_id = tab.id;
+                                next_id += 1;
+                                tabs.push(tab);
+                            }
+                        }
+                        "new_tab" => {
+                            let home = config_arc.read().unwrap().home_url.clone();
+                            if let Ok(tab) = create_tab(
+                                next_id,
+                                Some(&home),
+                                None,
+                                true,
+                                &window,
+                                &config_arc,
+                                sidebar_hovered,
+                                &mut web_context,
+                                &proxy,
                             ) {
                                 for t in &tabs {
                                     let _ = t.webview.set_visible(false);
@@ -281,13 +443,13 @@ fn main() -> wry::Result<()> {
                         }
                         "toggle_bookmark" => {
                             if let Some(t) = tabs.iter().find(|t| t.id == active_id) {
-                                config.toggle_bookmark(&t.title, &t.url);
+                                config_arc.write().unwrap().toggle_bookmark(&t.title, &t.url);
                             }
                         }
                         "toggle_shield" => {
-                            config.shield_enabled = !config.shield_enabled;
-                            shield_flag.store(config.shield_enabled, Ordering::SeqCst);
-                            config.save();
+                            let mut c = config_arc.write().unwrap();
+                            c.shield_enabled = !c.shield_enabled;
+                            c.save();
                         }
                         "zoom_in" => {
                             if let Some(t) = tabs.iter_mut().find(|t| t.id == active_id) {
@@ -320,7 +482,39 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         other => {
-                            if let Some(id_str) = other.strip_prefix("switch:") {
+                            if let Some(json_str) = other.strip_prefix("apply_settings:") {
+                                if let Ok(patch) = serde_json::from_str::<SettingsPatch>(json_str) {
+                                    {
+                                        let mut c = config_arc.write().unwrap();
+                                        c.accent_color = patch.accent_color;
+                                        c.surface_theme = patch.surface_theme;
+                                        c.animations = patch.animations;
+                                        c.font_size = patch.font_size.clamp(12, 22);
+                                        c.font_family = patch.font_family;
+                                        c.sidebar_dock = patch.sidebar_dock;
+                                        c.sidebar_auto_hover = patch.sidebar_auto_hover;
+                                        c.sidebar_width = patch.sidebar_width.clamp(180, 320);
+                                        c.show_bookmarks = patch.show_bookmarks;
+                                        c.search_engine = patch.search_engine;
+                                        c.home_url = patch.home_url;
+                                        c.shield_enabled = patch.shield_enabled;
+                                        c.cosmetic_filter = patch.cosmetic_filter;
+                                        c.custom_blocked_domains = patch.custom_blocked_domains;
+                                        c.save();
+                                    }
+                                    let c = config_arc.read().unwrap();
+                                    relayout(
+                                        &window,
+                                        &top_wv,
+                                        &sidebar_wv,
+                                        &tabs,
+                                        c.sidebar_dock,
+                                        c.sidebar_auto_hover,
+                                        sidebar_hovered,
+                                        c.sidebar_width,
+                                    );
+                                }
+                            } else if let Some(id_str) = other.strip_prefix("switch:") {
                                 if let Ok(id) = id_str.parse::<u64>() {
                                     active_id = id;
                                     for t in &tabs {
@@ -350,9 +544,10 @@ fn main() -> wry::Result<()> {
                                     }
                                 }
                             } else if let Some(raw_url) = other.strip_prefix("navigate:") {
-                                let url = state::normalize_url_or_search(raw_url);
+                                let url = config_arc.read().unwrap().normalize_url_or_search(raw_url);
                                 if let Some(t) = tabs.iter_mut().find(|t| t.id == active_id) {
                                     t.url = url.clone();
+                                    t.is_settings = false;
                                     t.blocked_count = 0;
                                     let _ = t.webview.load_url(&url);
                                     let _ = t.webview.focus();
@@ -361,7 +556,8 @@ fn main() -> wry::Result<()> {
                         }
                     }
 
-                    sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &config, pinned);
+                    let c = config_arc.read().unwrap();
+                    sync_ui(&top_wv, &sidebar_wv, &tabs, active_id, &c, pinned, sidebar_hovered);
                 }
             },
             _ => {}
@@ -369,33 +565,49 @@ fn main() -> wry::Result<()> {
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_tab(
     id: u64,
-    url: &str,
+    url: Option<&str>,
+    html: Option<&str>,
     visible: bool,
     window: &tao::window::Window,
-    dock: SidebarDock,
+    config_arc: &Arc<RwLock<BrowserConfig>>,
+    sidebar_hovered: bool,
     web_context: &mut WebContext,
     proxy: &tao::event_loop::EventLoopProxy<UserEvent>,
-    shield_flag: &Arc<AtomicBool>,
 ) -> wry::Result<Tab> {
     let nav_proxy = proxy.clone();
     let title_proxy = proxy.clone();
     let ipc_proxy = proxy.clone();
     let load_proxy = proxy.clone();
     let new_win_proxy = proxy.clone();
-    let nav_shield = Arc::clone(shield_flag);
+    let nav_cfg = Arc::clone(config_arc);
 
-    let wv = WebViewBuilder::with_web_context(web_context)
-        .with_url(url)
+    let (dock, auto_hover, sw, adblock_js) = {
+        let c = config_arc.read().unwrap();
+        (
+            c.sidebar_dock,
+            c.sidebar_auto_hover,
+            c.sidebar_width,
+            adblock::build_adblock_script(
+                c.shield_enabled,
+                c.cosmetic_filter,
+                &c.custom_blocked_domains,
+            ),
+        )
+    };
+
+    let mut builder = WebViewBuilder::with_web_context(web_context)
         .with_visible(visible)
         .with_initialization_script(chrome::KEY_BRIDGE_JS)
-        .with_bounds(content_rect(window, dock))
+        .with_initialization_script(&adblock_js)
+        .with_bounds(content_rect(window, dock, auto_hover, sidebar_hovered, sw))
         .with_ipc_handler(move |req| {
-            let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().to_string()));
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(id, req.body().to_string()));
         })
         .with_navigation_handler(move |target_url: String| {
-            if nav_shield.load(Ordering::SeqCst) && state::is_blocked_url(&target_url) {
+            if nav_cfg.read().unwrap().is_blocked(&target_url) {
                 let _ = nav_proxy.send_event(UserEvent::TrackerBlocked(id));
                 return false;
             }
@@ -412,34 +624,46 @@ fn create_tab(
         .with_new_window_req_handler(move |new_url| {
             let _ = new_win_proxy.send_event(UserEvent::NewWindow(new_url));
             false
-        })
-        .build_as_child(window)?;
+        });
+
+    if let Some(u) = url {
+        builder = builder.with_url(u);
+    } else if let Some(h) = html {
+        builder = builder.with_html(h);
+    }
+
+    let wv = builder.build_as_child(window)?;
 
     Ok(Tab {
         id,
         title: "Loading...".to_string(),
-        url: url.to_string(),
+        url: url.unwrap_or("fastbrowse://settings").to_string(),
         loading: true,
         blocked_count: 0,
         zoom: 1.0,
+        is_settings: html.is_some(),
         webview: wv,
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn relayout(
     window: &tao::window::Window,
     top_wv: &WebView,
     sidebar_wv: &WebView,
     tabs: &[Tab],
     dock: SidebarDock,
+    auto_hover: bool,
+    hovered: bool,
+    sw: u32,
 ) {
     let _ = top_wv.set_bounds(top_rect(window));
     let show_side = dock != SidebarDock::Collapsed;
     let _ = sidebar_wv.set_visible(show_side);
     if show_side {
-        let _ = sidebar_wv.set_bounds(sidebar_rect(window, dock));
+        let _ = sidebar_wv.set_bounds(sidebar_rect(window, dock, auto_hover, hovered, sw));
     }
-    let c_rect = content_rect(window, dock);
+    let c_rect = content_rect(window, dock, auto_hover, hovered, sw);
     for t in tabs {
         let _ = t.webview.set_bounds(c_rect);
     }
@@ -452,6 +676,7 @@ fn sync_ui(
     active_id: u64,
     config: &BrowserConfig,
     pinned: bool,
+    hovered: bool,
 ) {
     let active = tabs.iter().find(|t| t.id == active_id);
     let top_state = TopBarState {
@@ -463,6 +688,11 @@ fn sync_ui(
         pinned,
         zoom: active.map(|t| t.zoom).unwrap_or(1.0),
         dock: config.sidebar_dock.as_str(),
+        accent: &config.accent_color,
+        surface: &config.surface_theme,
+        font_family: &config.font_family,
+        font_size: config.font_size,
+        animations: &config.animations,
     };
     if let Ok(json) = serde_json::to_string(&top_state) {
         let _ = top_wv.evaluate_script(&format!("window.renderTopBar({json});"));
@@ -479,10 +709,28 @@ fn sync_ui(
             .collect(),
         active_id,
         dock: config.sidebar_dock.as_str(),
+        auto_hover: config.sidebar_auto_hover,
+        hovered,
+        show_bookmarks: config.show_bookmarks,
         bookmarks: &config.bookmarks,
+        accent: &config.accent_color,
+        surface: &config.surface_theme,
+        font_family: &config.font_family,
+        font_size: config.font_size,
+        animations: &config.animations,
     };
     if let Ok(json) = serde_json::to_string(&side_state) {
         let _ = sidebar_wv.evaluate_script(&format!("window.renderSidebar({json});"));
+    }
+}
+
+fn effective_sidebar_width(dock: SidebarDock, auto_hover: bool, hovered: bool, sw: u32) -> u32 {
+    if dock == SidebarDock::Collapsed {
+        0
+    } else if auto_hover && !hovered {
+        SIDEBAR_MINI_WIDTH
+    } else {
+        sw
     }
 }
 
@@ -494,33 +742,38 @@ fn top_rect(window: &tao::window::Window) -> Rect {
     }
 }
 
-fn sidebar_rect(window: &tao::window::Window, dock: SidebarDock) -> Rect {
+fn sidebar_rect(
+    window: &tao::window::Window,
+    dock: SidebarDock,
+    auto_hover: bool,
+    hovered: bool,
+    sw: u32,
+) -> Rect {
     let size = window.inner_size().to_logical::<u32>(window.scale_factor());
     let h = size.height.saturating_sub(TOP_HEIGHT).max(1);
+    let w = effective_sidebar_width(dock, auto_hover, hovered, sw).max(1);
     let x = match dock {
-        SidebarDock::Right => size.width.saturating_sub(SIDEBAR_WIDTH) as i32,
+        SidebarDock::Right => size.width.saturating_sub(w) as i32,
         _ => 0,
     };
     Rect {
         position: LogicalPosition::new(x, TOP_HEIGHT as i32).into(),
-        size: LogicalSize::new(SIDEBAR_WIDTH, h).into(),
+        size: LogicalSize::new(w, h).into(),
     }
 }
 
-fn content_rect(window: &tao::window::Window, dock: SidebarDock) -> Rect {
+fn content_rect(
+    window: &tao::window::Window,
+    dock: SidebarDock,
+    auto_hover: bool,
+    hovered: bool,
+    sw: u32,
+) -> Rect {
     let size = window.inner_size().to_logical::<u32>(window.scale_factor());
     let h = size.height.saturating_sub(TOP_HEIGHT).max(1);
-    let sw = if dock == SidebarDock::Collapsed {
-        0
-    } else {
-        SIDEBAR_WIDTH
-    };
-    let x = if dock == SidebarDock::Left {
-        sw as i32
-    } else {
-        0
-    };
-    let w = size.width.saturating_sub(sw).max(1);
+    let ew = effective_sidebar_width(dock, auto_hover, hovered, sw);
+    let x = if dock == SidebarDock::Left { ew as i32 } else { 0 };
+    let w = size.width.saturating_sub(ew).max(1);
     Rect {
         position: LogicalPosition::new(x, TOP_HEIGHT as i32).into(),
         size: LogicalSize::new(w, h).into(),
